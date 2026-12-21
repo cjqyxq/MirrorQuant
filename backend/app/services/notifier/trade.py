@@ -318,6 +318,49 @@ def _event_time_line(source: dict) -> Optional[str]:
     return f"🕐 带单时间 {moment.strftime('%Y/%m/%d %H:%M:%S')}（北京时间）"
 
 
+def _pnl_line(
+    source: dict,
+    label: str = "本次盈亏",
+    *,
+    position: Optional[dict] = None,
+    direction: Optional[str] = None,
+    close_price: Any = None,
+    qty: Any = None,
+    show_unknown: bool = False,
+) -> Optional[str]:
+    if not isinstance(source, dict):
+        return None
+
+    raw = source.get("totalPnl", source.get("pnl"))
+    val = None
+    estimated = False
+
+    if source.get("pnlKnown") is True:
+        val = _decimal(raw)
+    elif "pnlKnown" not in source:
+        candidate = _decimal(raw)
+        if candidate is not None and candidate != 0:
+            val = candidate
+
+    # 上游未下发有效盈亏时，尝试用持仓快照里的开仓均价估算
+    if val is None and isinstance(position, dict):
+        entry = _decimal(position.get("entryPrice") or position.get("avgEntry") or position.get("avgCost"))
+        c_px = _decimal(close_price if close_price is not None else source.get("avgPrice"))
+        q = _decimal(qty if qty is not None else source.get("qtyExact", source.get("qty")))
+        side = str(direction or source.get("positionSide") or "").upper()
+        if entry and entry > 0 and c_px and c_px > 0 and q and q > 0 and side in ("LONG", "SHORT"):
+            val = (c_px - entry) * q if side == "LONG" else (entry - c_px) * q
+            estimated = True
+
+    if val is None:
+        return f"❔ {label} 暂未返回" if show_unknown else None
+
+    icon = "📈" if val >= 0 else "📉"
+    sign = "+" if val > 0 else ""
+    suffix = "（估算）" if estimated else ""
+    return f"{icon} {label} {sign}{_money(val)}{suffix}"
+
+
 def _snapshot_line(position: Optional[dict], lead_margin: Any) -> Optional[str]:
     if not isinstance(position, dict):
         return None
@@ -392,6 +435,18 @@ def _lead_section(record, source: dict, lead_margin: Any = None, lead: Any = Non
         f"{icon} {action} ｜ {_symbol(symbol)} 永续 ｜ {direction_text}",
         size_line,
     ]
+    if not opening:
+        pnl_source = source.get("_closed") if "_closed" in source else source
+        pnl_line = _pnl_line(
+            pnl_source,
+            position=position,
+            direction=direction,
+            close_price=price,
+            qty=qty,
+            show_unknown=True,
+        )
+        if pnl_line:
+            lines.append(pnl_line)
     position_line = _position_line(position, display_unit, price)
     if position_line:
         lines.append(position_line)
