@@ -1641,6 +1641,18 @@ class CopyRouter:
             if previous is not None:
                 await db.commit()
                 return previous
+        if delivery is None and status == "UNFILLED" and order_id and exact(my_qty) == 0:
+            window_start = datetime.now(timezone.utc) - timedelta(hours=24)
+            previous = await db.scalar(select(ExecutionRecord).where(
+                ExecutionRecord.binding_id == binding.id, ExecutionRecord.account_id == account.id,
+                ExecutionRecord.inst_id == inst_id, ExecutionRecord.position_side == position_side,
+                ExecutionRecord.status == status, ExecutionRecord.order_id == order_id,
+                ExecutionRecord.details == details,
+                ExecutionRecord.created_at >= window_start
+            ).order_by(ExecutionRecord.created_at.desc()))
+            if previous is not None:
+                await db.commit()
+                return previous
         rec = ExecutionRecord(
             binding_id=binding.id,
             lead_id=lead.id,
