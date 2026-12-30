@@ -4336,9 +4336,23 @@ class CopyRouter:
                     else:
                         _cache[_key] = _now
                 if not _skip_unfilled_notify:
-                    await self._record_execution(db, binding, lead, account, symbol, inst_id, side, ps, action,
-                        "UNFILLED", lead_qty, lead_avg_px, lead_notional, order_id=res.ord_id,
-                        details="Terminal order has no newly confirmed fills; debt retained", notify_cfg=notify_cfg)
+                    _ord_id = (res.ord_id or "").strip()
+                    _skip_unfilled_notify = False
+                    if not _ord_id:
+                        import time as _time
+                        _cache = getattr(self, "_empty_unfilled_seen", None)
+                        if _cache is None:
+                            _cache = self._empty_unfilled_seen = {}
+                        _key = (binding.id, symbol, ps, action)
+                        _now = _time.monotonic()
+                        if _now - _cache.get(_key, 0.0) < 300.0:
+                            _skip_unfilled_notify = True
+                        else:
+                            _cache[_key] = _now
+                    if not _skip_unfilled_notify:
+                        await self._record_execution(db, binding, lead, account, symbol, inst_id, side, ps, action,
+                            "UNFILLED", lead_qty, lead_avg_px, lead_notional, order_id=res.ord_id,
+                            details="Terminal order has no newly confirmed fills; debt retained", notify_cfg=notify_cfg)
         except Exception as exc:
             await self._handle_order_failure(db, binding, lead, account, symbol, inst_id, side, ps, action,
                 lead_qty, lead_avg_px, lead_notional, f"Order execution failed: {exc}", notify_cfg, resilience_cfg,
