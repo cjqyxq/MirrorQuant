@@ -3568,6 +3568,7 @@ class CopyRouter:
                             inventory[leg] = inventory.get(leg, Decimal("0")) + quantity
                     accounted_exits = {event_id for position, pending_rows in pending_by_position.items()
                                        for event_id in self._accounted_exit_predecessors(ordering.get(position), pending_rows)}
+                    recorded_ordering_blocks = set()
                     for delivery in deliveries:
                         batch = json.loads(delivery.payload_json)
                         if not is_routable_snapshot(snapshot):
@@ -3598,6 +3599,10 @@ class CopyRouter:
                                 except Exception:
                                     review_price = 0.0
                             delivery.exit_progress = "REVIEW_REQUIRED"
+                            block_key = (source_position, state.review_reason)
+                            if block_key in recorded_ordering_blocks:
+                                continue
+                            recorded_ordering_blocks.add(block_key)
                             db.info["delivery"] = delivery
                             await self._record_execution(db, binding, lead, account, source["symbol"], source["symbol"],
                                 source.get("side", ""), source.get("positionSide", ""), "RECONCILE_SOURCE", "BLOCKED_SOURCE_ORDERING",
